@@ -1,8 +1,8 @@
 # Maintainer: Helwan Linux Team <helwanlinux@gmail.com>
 pkgname=hel-mycar
-pkgver=1.0
+pkgver=2.0
 pkgrel=1
-pkgdesc="A simple 2D car dodging game for Helwan Linux"
+pkgdesc="A 2D high-speed police chase and car dodging game for Helwan Linux"
 arch=('any')
 url="https://github.com/helwan-linux/mycar"
 license=('GPL')
@@ -24,7 +24,7 @@ package() {
     cp -r car/* "$pkgdir/usr/share/hel-mycar/"
 
     # إنشاء سكربت التشغيل بالاسم الجديد hel-mycar
-    echo -e "#!/bin/bash\ncd /usr/share/hel-mycar && python main.py" > "$pkgdir/usr/bin/hel-mycar"
+    printf '#!/bin/sh\nexec python /usr/share/hel-mycar/main.py "$@"\n' > "$pkgdir/usr/bin/hel-mycar"
     chmod +x "$pkgdir/usr/bin/hel-mycar"
 
     # تثبيت الأيقونة من داخل مجلد car/Assets

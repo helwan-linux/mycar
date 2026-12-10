@@ -1,39 +1,51 @@
-# Car Dodge 2D
+# Helwan MyCar – High-Speed Pursuit 🏎️🚓
 
-[![forthebadge](https://forthebadge.com/images/badges/built-with-love.svg)](https://forthebadge.com)
-[![forthebadge](https://forthebadge.com/images/badges/built-with-swag.svg)](https://forthebadge.com)
-[![forthebadge](https://forthebadge.com/images/badges/made-with-python.svg)](https://forthebadge.com)
+A 2D arcade racer built with pygame. Dodge traffic, burn nitro, grab fuel and coins,
+and stay ahead of the police.
 
-Car Dodge 2D is a simple car & obstacle dodging game made with pygame. The game is specifically meant to run on pydroid3 on android, It may not work properly in desktop.
-
-Install pydroid3 on Android from here : [pydroid3 playstore](https://play.google.com/store/apps/details?id=ru.iiec.pydroid3&hl=en_IN&gl=US)
-
-![Alt text](app.png?raw=true "Car Racing 2D")
-
-## How to Download
-
-Download this project from here [Download Car Racing 2D](https://downgit.github.io/#/home?url=https://github.com/pyGuru123/Python-Games/tree/master/Car%20Racing%202d)
-
-## Requirements
-
-Use the package manager [pip](https://pip.pypa.io/en/stable/) to install following packages :-
-* Pygame
-
-```bash
+```
 pip install pygame
+python car/main.py          # works from any folder
 ```
 
-pygame is already installed in pydroid3, no installation required.
+## How to play
+| Action | Touch | Keyboard |
+|---|---|---|
+| Steer | hold left / right half of the screen | ← → or A / D |
+| Nitro | hold the round button (bottom right) | Space / ↑ / Shift |
+| Pause | pause icon (top right) | Esc or P |
+| Sound | speaker icon | M |
 
-## Usage
+* **Hearts** – each crash costs one. 0 hearts = wrecked.
+* **Heat** – the police close in over time. 100% = busted. Nitro, coins and near misses cool it down; crashes heat it up.
+* **Near miss** – squeeze past traffic (< 10 px) to chain combos, earn bonus points and refill nitro.
+* **Fuel** – constantly drains. Collect fuel cans (they appear more often when you are low).
+* **Garage** – spend coins on 4 upgrades × 5 levels: fuel tank, nitro tank, efficiency, armor (extra hearts).
+* The world gets faster and denser each level and changes from day to sunset to night.
 
-Navigate and click main.py to open the game in pydroid3, click on start to start the game. Use control icons to move the cars in all 4 directions. Click horn button to move the coming car out of the way.
+## What changed vs. the original (stability)
+* Police car now really chases (it never appeared on screen before).
+* Touch controls complete – the old version needed keyboard gears (A/S/D/B), impossible on a phone.
+* Nitro is a real, upgradeable resource (the old nitro upgrade had no effect).
+* Obstacles spawn by timer, always leave a free lane (old `counter % N` skipped spawns).
+* Frame-rate independent (delta-time), runs the same at 30 / 60 / 144 fps.
+* Images/fonts/sounds cached (no disk loading while playing); no `SysFont` scan.
+* Save file: atomic write, backup, validation, migration; stored per-user
+  (`~/.local/share/hel-mycar`, `%APPDATA%`, …) so it works when installed in `/usr/share`.
+  Saved once per run instead of 30× per second.
+* Missing images / sounds / audio device never crash the game; any unexpected
+  error is logged to `crash.log` and the game returns to the menu with progress saved.
+* Auto-pause when the window loses focus or the app goes to background.
 
-Controls:
-* Control icons are available in the game.
+## Tests
+```
+python tests/test_all.py        # uses real pygame if installed, otherwise a built-in stub
+python tests/tune.py            # difficulty simulation with bot players
+```
 
-## Contributing
+---
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
-
-Please make sure to update tests as appropriate.
+## بالعربي
+لعبة سباق ومطاردة. تفادى السيارات، استخدم النيترو، اجمع الوقود والعملات واهرب من الشرطة.
+التحكم باللمس: اضغط على نص الشاشة اليمين أو اليسار للتوجيه، وزر النيترو الدائري تحت يمين الشاشة.
+الحفظ بيتم تلقائياً في مجلد المستخدم.

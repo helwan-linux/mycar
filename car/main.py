@@ -1,909 +1,789 @@
-import pygame
-import random
-import json
+#!/usr/bin/env python3
+"""Helwan MyCar - High-Speed Pursuit.
+
+Run with:  python main.py     (works from any folder)
+"""
+import math
 import os
-from objects import Road, Player, Nitro, Tree, Button, \
-					Obstacle, Coins, Fuel, Pursuer 
-
-pygame.init()
-SCREEN = WIDTH, HEIGHT = 288, 512
-
-info = pygame.display.Info()
-width = info.current_w
-height = info.current_h
-
-if width >= height:
-	win = pygame.display.set_mode(SCREEN, pygame.NOFRAME)
-else:
-	win = pygame.display.set_mode(SCREEN, pygame.NOFRAME | pygame.SCALED | pygame.FULLSCREEN)
-
-clock = pygame.time.Clock()
-FPS = 30
-
-lane_pos = [50, 95, 142, 190]
-
-# COLORS **********************************************************************
-
-WHITE = (255, 255, 255)
-BLUE = (30, 144,255)
-RED = (255, 0, 0)
-GREEN = (0, 255, 0)
-BLACK = (0, 0, 20)
-GOLD = (255, 215, 0)
-YELLOW = (255, 255, 0) 
-
-# FONTS ***********************************************************************
-
-font = pygame.font.SysFont('cursive', 32)
-score_font = pygame.font.SysFont('cursive', 24)
-title_font = pygame.font.SysFont('cursive', 38)
-small_font = pygame.font.SysFont('cursive', 16)
-store_title_font = pygame.font.SysFont('cursive', 30) 
-
-select_car = font.render('Select Car', True, WHITE)
-
-# GAME CONSTANTS AND VARIABLES ************************************************
-MIN_GEAR = 1           
-MAX_GEAR = 4           
-GEAR_SPEED_MULTIPLIER = 1.8 
-BASE_SPEED = 2.0       
-SPEED_INCREASE_PER_LEVEL = 0.3 
-
-# PURSUIT METER CONSTANTS (عداد المطاردة) **************************************
-PURSUIT_MAX = 100
-BASE_PURSUIT_INCREASE_RATE = 0.3   
-BASE_PURSUIT_DECREASE_RATE = 2.5   
-REQUIRED_SPEED_TO_ESCAPE = 8.0 
-PURSUIT_RATE_INCREASE_PER_LEVEL = 0.1 
-GEAR_DOWN_TIME = 30 
-
-# CONSTANTS FOR UPGRADES
-BASE_NITRO_GAS = 100 
-NITRO_GAS_PER_LEVEL = 50 
-BASE_FUEL_CONSUMPTION_REDUCTION = 0.05 
-
-# DATA PERSISTENCE & GAME SETTINGS ********************************************
-DATA_FILE = 'player_data.json'
-SETTINGS_FILE = 'game_settings.json' 
-
-def load_settings():
-	default_settings = {
-		'MAX_FUEL': 100, 
-		'FUEL_UPGRADE_LEVEL': 1,
-		'NITRO_UPGRADE_LEVEL': 1, 
-		'EFFICIENCY_LEVEL': 1     
-	}
-	if os.path.exists(SETTINGS_FILE):
-		try:
-			with open(SETTINGS_FILE, 'r') as f:
-				return {**default_settings, **json.load(f)}
-		except json.JSONDecodeError:
-			return default_settings
-	return default_settings
-
-def save_settings(settings):
-	with open(SETTINGS_FILE, 'w') as f:
-		json.dump(settings, f, indent=4)
-
-def load_player_data():
-	settings = load_settings() 
-	
-	default_data = {
-		'high_score': 0.0,
-		'coins': 0,
-		'car_type': 0,
-		'dodged': 0,
-		'player_name': 'Racer'
-	}
-	if os.path.exists(DATA_FILE):
-		try:
-			with open(DATA_FILE, 'r') as f:
-				loaded_data = json.load(f)
-				return {**default_data, **loaded_data} 
-		except json.JSONDecodeError:
-			return default_data
-	return default_data
-
-def save_player_data(data):
-	with open(DATA_FILE, 'w') as f:
-		json.dump(data, f, indent=4)
-
-# تحميل الإعدادات وبيانات اللاعب عند بدء التشغيل
-GAME_SETTINGS = load_settings()
-PLAYER_DATA = load_player_data()
-
-HIGH_SCORE = PLAYER_DATA['high_score']
-PLAYER_NAME = PLAYER_DATA['player_name'] 
-
-OBSTACLE_SPAWN_INTERVAL = 90
-COLLECTIBLE_SPAWN_INTERVAL = 270
-
-# IMAGES **********************************************************************
-
-bg = pygame.image.load('Assets/bg.png')
-
-home_img = pygame.image.load('Assets/home.png')
-play_img = pygame.image.load('Assets/buttons/play.png')
-end_img = pygame.image.load('Assets/end.jpg')
-end_img = pygame.transform.scale(end_img, (WIDTH, HEIGHT))
-game_over_img = pygame.image.load('Assets/game_over.png')
-game_over_img = pygame.transform.scale(game_over_img, (220, 220))
-coin_img = pygame.image.load('Assets/coins/1.png')
-dodge_img = pygame.image.load('Assets/car_dodge.png')
-
-try:
-	rare_coin_img = pygame.image.load('Assets/rare_coins/1.png')
-except:
-	rare_coin_img = pygame.image.load('Assets/coins/5.png')
-rare_coin_img = pygame.transform.scale(rare_coin_img, (24, 24))
-
-home_btn_img = pygame.image.load('Assets/buttons/home.png')
-store_img = home_btn_img 
-
-left_arrow = pygame.image.load('Assets/buttons/arrow.png')
-right_arrow = pygame.transform.flip(left_arrow, True, False)
-
-replay_img = pygame.image.load('Assets/buttons/replay.png')
-sound_off_img = pygame.image.load("Assets/buttons/soundOff.png")
-sound_on_img = pygame.image.load("Assets/buttons/soundOn.png")
-
-cars = []
-car_type = PLAYER_DATA['car_type'] 
-for i in range(1, 9):
-	img = pygame.image.load(f'Assets/cars/{i}.png')
-	img = pygame.transform.scale(img, (59, 101))
-	cars.append(img)
-
-nitro_frames = []
-nitro_counter = 0
-for i in range(6):
-	img = pygame.image.load(f'Assets/nitro/{i}.gif')
-	img = pygame.transform.flip(img, False, True)
-	img = pygame.transform.scale(img, (18, 36))
-	nitro_frames.append(img)
-
-# FUNCTIONS *******************************************************************
-def center(image):
-	return (WIDTH // 2) - image.get_width() // 2
-
-# BUTTONS *********************************************************************
-play_btn = Button(play_img, (100, 34), center(play_img)+10, HEIGHT-120) 
-la_btn = Button(left_arrow, (32, 42), 40, 180)
-ra_btn = Button(right_arrow, (32, 42), WIDTH-60, 180)
-
-store_btn = Button(store_img, (36, 36), WIDTH // 2 - 18, HEIGHT - 70) 
-
-home_btn = Button(home_btn_img, (24, 24), WIDTH // 4 - 18, HEIGHT - 80)
-replay_btn = Button(replay_img, (36,36), WIDTH // 2  - 18, HEIGHT - 86)
-sound_btn = Button(sound_on_img, (24, 24), WIDTH - WIDTH // 4 - 18, HEIGHT - 80)
-
-# SOUNDS **********************************************************************
-
-click_fx = pygame.mixer.Sound('Sounds/click.mp3')
-fuel_fx = pygame.mixer.Sound('Sounds/fuel.wav')
-start_fx = pygame.mixer.Sound('Sounds/start.mp3')
-restart_fx = pygame.mixer.Sound('Sounds/restart.mp3')
-coin_fx = pygame.mixer.Sound('Sounds/coin.mp3')
-
-pygame.mixer.music.load('Sounds/mixkit-tech-house-vibes-130.mp3')
-pygame.mixer.music.play(loops=-1)
-pygame.mixer.music.set_volume(0.6)
-
-# OBJECTS *********************************************************************
-road = Road()
-nitro = Nitro(WIDTH-80, HEIGHT-80)
-p = Player(100, HEIGHT-120, car_type)
-pursuer = Pursuer(random.choice(lane_pos) + 10) 
-
-tree_group = pygame.sprite.Group()
-coin_group = pygame.sprite.Group()
-fuel_group = pygame.sprite.Group()
-obstacle_group = pygame.sprite.Group()
-pursuer_group = pygame.sprite.Group() 
-pursuer_group.add(pursuer)
-
-# VARIABLES *******************************************************************
-home_page = True
-car_page = False
-game_page = False
-over_page = False
-instructions_page = True 
-store_page = False 
-
-move_left = False
-move_right = False
-nitro_on = False
-sound_on = True
-
-counter = 0 
-coins = PLAYER_DATA['coins']   
-dodged = PLAYER_DATA['dodged']
-counter_inc = 1
-speed = BASE_SPEED
-cfuel = GAME_SETTINGS['MAX_FUEL']
-level = 1 
-gear = MIN_GEAR 
-pursuit_level = 0 
-gear_hold_time = GEAR_DOWN_TIME 
-
-endx, enddx = 0, 0.5
-gameovery = -50
-
-running = True
-while running:
-	win.fill(BLACK)
-	
-	for event in pygame.event.get():
-		if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and (event.key == pygame.K_ESCAPE or event.key == pygame.K_q)):
-			# ********* حفظ البيانات عند الإغلاق *********
-			player_data_to_save = {
-				'high_score': HIGH_SCORE,
-				'coins': coins,
-				'car_type': car_type,
-				'dodged': dodged,
-				'player_name': PLAYER_NAME
-			}
-			save_player_data(player_data_to_save)
-			save_settings(GAME_SETTINGS)
-			running = False
-			# *******************************************
-
-		if event.type == pygame.KEYDOWN:
-			if event.key == pygame.K_LEFT:
-				move_left = True
-
-			if event.key == pygame.K_RIGHT:
-				move_right = True
-
-			# منطق تغيير الغيارات
-			if event.key == pygame.K_a:
-				gear = 1
-				gear_hold_time = GEAR_DOWN_TIME
-			
-			if event.key == pygame.K_s:
-				gear = 2
-				gear_hold_time = GEAR_DOWN_TIME
-			
-			if event.key == pygame.K_d:
-				gear = 3
-				gear_hold_time = GEAR_DOWN_TIME
-			
-			if event.key == pygame.K_b:
-				gear = 4 
-				gear_hold_time = GEAR_DOWN_TIME
-				
-			# مفتاح النيترو
-			if event.key == pygame.K_n:
-				nitro_on = True
-
-			if instructions_page and event.key:
-				instructions_page = False
-				home_page = True
-
-
-		if event.type == pygame.KEYUP:
-			if event.key == pygame.K_LEFT:
-				move_left = False
-
-			if event.key == pygame.K_RIGHT:
-				move_right = False
-				
-			if event.key == pygame.K_n:
-				nitro_on = False
-				
-		if event.type == pygame.MOUSEBUTTONDOWN:
-			x, y = event.pos
-
-			if nitro.rect.collidepoint((x, y)):
-				nitro_on = True
-			else:
-				if x <= WIDTH // 2:
-					move_left = True
-				else:
-					move_right = True
-			
-			if instructions_page:
-				instructions_page = False
-				home_page = True
-
-
-		if event.type == pygame.MOUSEBUTTONUP:
-			move_left = False
-			move_right = False
-			
-			if not pygame.mouse.get_pressed()[0]:
-				nitro_on = False
-
-	# *********************************************************************
-	# INSTRUCTIONS PAGE
-	# *********************************************************************
-	if instructions_page:
-		win.blit(bg, (0,0))
-		
-		box_rect = pygame.Rect(30, 80, WIDTH - 60, HEIGHT - 160)
-		pygame.draw.rect(win, BLACK, box_rect, border_radius=10)
-		pygame.draw.rect(win, WHITE, box_rect, 2, border_radius=10)
-		
-		title = title_font.render('High-Speed Pursuit', True, GOLD)
-		win.blit(title, (center(title), 100))
-		
-		goal_title = score_font.render('Main Goal:', True, WHITE)
-		goal_text = small_font.render('Escape the pursuer! Keep your speed high.', True, WHITE)
-		win.blit(goal_title, (40, 160))
-		win.blit(goal_text, (40, 185))
-		
-		pursuit_title = score_font.render('Red Meter (Pursuit):', True, RED)
-		pursuit_text1 = small_font.render('Fills up if speed < 8.0 (Gears 1/2).', True, WHITE)
-		pursuit_text2 = small_font.render('Decreases if speed > 8.0 (Gears 3/4/N).', True, WHITE)
-		pursuit_text3 = small_font.render('If it reaches 100%, the pursuer CATCHES you!', True, RED)
-		win.blit(pursuit_title, (40, 230))
-		win.blit(pursuit_text1, (40, 255))
-		win.blit(pursuit_text2, (40, 275))
-		win.blit(pursuit_text3, (40, 295))
-
-		fuel_title = score_font.render('Green Meter (Fuel):', True, GREEN)
-		fuel_text1 = small_font.render('Collect fuel to keep driving. No fuel = stop.', True, WHITE)
-		fuel_text2 = small_font.render('Fuel drains faster in high gears (3/4).', True, WHITE)
-		win.blit(fuel_title, (40, 340))
-		win.blit(fuel_text1, (40, 365))
-		win.blit(fuel_text2, (40, 385))
-
-		
-		control_hint = score_font.render('Gears: A (1), S (2), D (3), B (4) | Nitro: N', True, YELLOW)
-		win.blit(control_hint, (center(control_hint), 420))
-		
-		continue_hint = small_font.render('Click or Press any key to start...', True, WHITE)
-		win.blit(continue_hint, (center(continue_hint), 460))
-		
-		pygame.display.update()
-		continue
-	# *********************************************************************
-
-	if home_page:
-		win.blit(home_img, (0,0))
-		
-		name_display = title_font.render(f'Welcome, {PLAYER_NAME}!', True, WHITE)
-		win.blit(name_display, (center(name_display), 60))
-		
-		high_score_text = score_font.render(f'HIGH SCORE: {HIGH_SCORE:.2f} km', True, GOLD)
-		win.blit(high_score_text, (center(high_score_text), HEIGHT - 30))
-		
-		counter += 1
-		if counter % 60 == 0:
-			home_page = False
-			car_page = True
-
-	if car_page:
-		win.blit(select_car, (center(select_car), 80))
-		
-		current_coins_text = score_font.render(f'Coins: {coins}', True, GOLD)
-		win.blit(current_coins_text, (WIDTH - 100, 20))
-
-		win.blit(cars[car_type], (WIDTH//2-30, 150))
-		if la_btn.draw(win):
-			car_type -= 1
-			click_fx.play()
-			if car_type < 0:
-				car_type = len(cars) - 1
-			p = Player(100, HEIGHT-120, car_type) 
-
-		if ra_btn.draw(win):
-			car_type += 1
-			click_fx.play()
-			if car_type >= len(cars):
-				car_type = 0
-			p = Player(100, HEIGHT-120, car_type) 
-				
-		store_x, store_y = WIDTH // 2 - 18, HEIGHT - 70
-		store_rect = pygame.Rect(store_x, store_y, 36, 36)
-		
-		pygame.draw.rect(win, GOLD, store_rect, border_radius=5)
-		pygame.draw.rect(win, BLACK, store_rect, 1)
-		
-		pygame.draw.rect(win, BLACK, (store_x + 10, store_y + 12, 16, 16), 2) 
-		pygame.draw.line(win, BLACK, (store_x + 8, store_y + 10), (store_x + 28, store_y + 10), 2) 
-		pygame.draw.circle(win, BLACK, (store_x + 12, store_y + 30), 3) 
-		pygame.draw.circle(win, BLACK, (store_x + 24, store_y + 30), 3) 
-
-		pos = pygame.mouse.get_pos()
-		if store_rect.collidepoint(pos):
-			if pygame.mouse.get_pressed()[0] and not store_btn.clicked:
-				store_btn.clicked = True
-				car_page = False
-				store_page = True
-				click_fx.play()
-			elif not pygame.mouse.get_pressed()[0]:
-				store_btn.clicked = False
-		
-		store_label = small_font.render('STORE', True, WHITE)
-		win.blit(store_label, (WIDTH // 2 - 20, HEIGHT - 100))
-
-		if play_btn.draw(win):
-			car_page = False
-			game_page = True
-
-			start_fx.play()
-
-			# تعبئة النيترو بناءً على مستوى الترقية
-			nitro_max = BASE_NITRO_GAS + (GAME_SETTINGS['NITRO_UPGRADE_LEVEL'] - 1) * NITRO_GAS_PER_LEVEL
-			nitro.gas = nitro_max 
-
-			p = Player(100, HEIGHT-120, car_type)
-			counter = 0
-			level = 1
-			gear = MIN_GEAR 
-			
-	# *********************************************************************
-	# Store Page 
-	# *********************************************************************
-	if store_page:
-		
-		# بيانات ترقية الوقود
-		fuel_level = GAME_SETTINGS['FUEL_UPGRADE_LEVEL']
-		FUEL_MAX_CAP = 100 + (fuel_level - 1) * 50
-		FUEL_COST = 50 if fuel_level == 1 else 0
-		FUEL_NEXT_MAX = 150
-		
-		# بيانات ترقية النيترو
-		nitro_level = GAME_SETTINGS['NITRO_UPGRADE_LEVEL']
-		NITRO_MAX_CAP = BASE_NITRO_GAS + (nitro_level - 1) * NITRO_GAS_PER_LEVEL
-		NITRO_COST = 75 if nitro_level == 1 else 0
-		NITRO_NEXT_MAX = BASE_NITRO_GAS + NITRO_GAS_PER_LEVEL
-		
-		# بيانات ترقية فعالية الوقود
-		efficiency_level = GAME_SETTINGS['EFFICIENCY_LEVEL']
-		EFFICIENCY_REDUCTION = (efficiency_level - 1) * BASE_FUEL_CONSUMPTION_REDUCTION * 100 
-		EFFICIENCY_COST = 100 if efficiency_level == 1 else 0
-		
-		
-		win.blit(bg, (0,0))
-		
-		store_title = store_title_font.render('Store & Upgrades', True, GOLD)
-		win.blit(store_title, (center(store_title), 50))
-		
-		coins_display = font.render(f'Your Coins: {coins}', True, YELLOW)
-		win.blit(coins_display, (center(coins_display), 100))
-		
-		# -----------------------------------------------------
-		# Upgrade 1: Fuel Tank ⛽ 
-		# -----------------------------------------------------
-		y_pos_fuel = 160
-		upgrade_rect_fuel = pygame.Rect(30, y_pos_fuel, WIDTH - 60, 60)
-		pygame.draw.rect(win, BLACK, upgrade_rect_fuel, border_radius=5)
-		pygame.draw.rect(win, WHITE, upgrade_rect_fuel, 2, border_radius=5)
-		
-		fuel_upgrade_text = score_font.render(f'Upgrade Fuel Tank (Current Max: {FUEL_MAX_CAP})', True, WHITE)
-		win.blit(fuel_upgrade_text, (40, y_pos_fuel + 10))
-		
-		buy_btn_fuel = Button(play_img, (36, 36), WIDTH - 60, y_pos_fuel + 12)
-		
-		if fuel_level == 1:
-			cost_text = score_font.render(f'Cost: {FUEL_COST} Coins', True, GOLD)
-			win.blit(cost_text, (40, y_pos_fuel + 35))
-			
-			if buy_btn_fuel.draw(win):
-				if coins >= FUEL_COST:
-					coins -= FUEL_COST
-					GAME_SETTINGS['MAX_FUEL'] = FUEL_NEXT_MAX 
-					GAME_SETTINGS['FUEL_UPGRADE_LEVEL'] = 2 
-					save_settings(GAME_SETTINGS) 
-					cfuel = GAME_SETTINGS['MAX_FUEL']
-					click_fx.play()
-				else:
-					error_msg = small_font.render('Not enough coins!', True, RED)
-					win.blit(error_msg, (WIDTH - 150, y_pos_fuel + 25))
-		else:
-			purchased_text = score_font.render('PURCHASED (Max Level)', True, GREEN)
-			win.blit(purchased_text, (WIDTH - 150, y_pos_fuel + 25))
-
-
-		# -----------------------------------------------------
-		# Upgrade 2: Nitro Capacity 🚀
-		# -----------------------------------------------------
-		y_pos_nitro = 230
-		upgrade_rect_nitro = pygame.Rect(30, y_pos_nitro, WIDTH - 60, 60)
-		pygame.draw.rect(win, BLACK, upgrade_rect_nitro, border_radius=5)
-		pygame.draw.rect(win, WHITE, upgrade_rect_nitro, 2, border_radius=5)
-		
-		nitro_upgrade_text = score_font.render(f'Upgrade Nitro Tank (Current Max: {NITRO_MAX_CAP})', True, WHITE)
-		win.blit(nitro_upgrade_text, (40, y_pos_nitro + 10))
-		
-		buy_btn_nitro = Button(play_img, (36, 36), WIDTH - 60, y_pos_nitro + 12)
-		
-		if nitro_level == 1:
-			cost_text = score_font.render(f'Cost: {NITRO_COST} Coins', True, GOLD)
-			win.blit(cost_text, (40, y_pos_nitro + 35))
-			
-			if buy_btn_nitro.draw(win):
-				if coins >= NITRO_COST:
-					coins -= NITRO_COST
-					GAME_SETTINGS['NITRO_UPGRADE_LEVEL'] = 2 
-					save_settings(GAME_SETTINGS) 
-					click_fx.play()
-				else:
-					error_msg = small_font.render('Not enough coins!', True, RED)
-					win.blit(error_msg, (WIDTH - 150, y_pos_nitro + 25))
-		else:
-			purchased_text = score_font.render('PURCHASED (Max Level)', True, GREEN)
-			win.blit(purchased_text, (WIDTH - 150, y_pos_nitro + 25))
-
-
-		# -----------------------------------------------------
-		# Upgrade 3: Fuel Efficiency 📉
-		# -----------------------------------------------------
-		y_pos_efficiency = 300
-		upgrade_rect_efficiency = pygame.Rect(30, y_pos_efficiency, WIDTH - 60, 60)
-		pygame.draw.rect(win, BLACK, upgrade_rect_efficiency, border_radius=5)
-		pygame.draw.rect(win, WHITE, upgrade_rect_efficiency, 2, border_radius=5)
-		
-		efficiency_upgrade_text = score_font.render(f'Fuel Efficiency (Reduced: {EFFICIENCY_REDUCTION:.0f}%)', True, WHITE)
-		win.blit(efficiency_upgrade_text, (40, y_pos_efficiency + 10))
-		
-		buy_btn_efficiency = Button(play_img, (36, 36), WIDTH - 60, y_pos_efficiency + 12)
-		
-		if efficiency_level == 1:
-			cost_text = score_font.render(f'Cost: {EFFICIENCY_COST} Coins', True, GOLD)
-			win.blit(cost_text, (40, y_pos_efficiency + 35))
-			
-			if buy_btn_efficiency.draw(win):
-				if coins >= EFFICIENCY_COST:
-					coins -= EFFICIENCY_COST
-					GAME_SETTINGS['EFFICIENCY_LEVEL'] = 2 
-					save_settings(GAME_SETTINGS) 
-					click_fx.play()
-				else:
-					error_msg = small_font.render('Not enough coins!', True, RED)
-					win.blit(error_msg, (WIDTH - 150, y_pos_efficiency + 25))
-		else:
-			purchased_text = score_font.render('PURCHASED (Max Level)', True, GREEN)
-			win.blit(purchased_text, (WIDTH - 150, y_pos_efficiency + 25))
-
-
-		# -----------------------------------------------------
-		# زر العودة
-		# -----------------------------------------------------
-		if home_btn.draw(win): 
-			store_page = False
-			car_page = True
-			click_fx.play()
-		
-		back_label = small_font.render('BACK', True, WHITE)
-		win.blit(back_label, (WIDTH // 4 - 18, HEIGHT - 100))
-
-	# *********************************************************************
-	
-	if over_page:
-		win.blit(end_img, (endx, 0))
-		endx += enddx
-		if endx >= 10 or endx<=-10:
-			enddx *= -1
-			
-		current_distance = counter / 1000
-		
-		if current_distance > HIGH_SCORE:
-			HIGH_SCORE = current_distance
-		
-		player_data_to_save = {
-			'high_score': HIGH_SCORE,
-			'coins': coins,
-			'car_type': car_type,
-			'dodged': dodged,
-			'player_name': PLAYER_NAME
-		}
-		save_player_data(player_data_to_save)
-			
-			
-		win.blit(game_over_img, (center(game_over_img), gameovery))
-		if gameovery < 16:
-			gameovery += 1
-
-		num_coin_img = font.render(f'{coins}', True, WHITE)
-		num_dodge_img = font.render(f'{dodged}', True, WHITE)
-		distance_img = font.render(f'Distance : {current_distance:.2f} km', True, WHITE)
-		high_score_img = font.render(f'HIGH : {HIGH_SCORE:.2f} km', True, GOLD)
-
-		win.blit(coin_img, (80, 240))
-		win.blit(dodge_img, (50, 280))
-		
-		win.blit(num_coin_img, (180, 250))
-		win.blit(num_dodge_img, (180, 300))
-		
-		win.blit(distance_img, (center(distance_img), (350)))
-		win.blit(high_score_img, (center(high_score_img), (390)))
-
-
-		if home_btn.draw(win):
-			over_page = False
-			instructions_page = True
-
-			PLAYER_DATA = load_player_data()
-			coins = PLAYER_DATA['coins']
-			dodged = PLAYER_DATA['dodged']
-			
-			counter = 0
-			nitro.gas = 0
-			cfuel = GAME_SETTINGS['MAX_FUEL'] 
-			level = 1
-			gear = MIN_GEAR
-			pursuit_level = 0
-			gear_hold_time = GEAR_DOWN_TIME
-			pursuer.rect.y = HEIGHT * 2 
-
-			endx, enddx = 0, 0.5
-			gameovery = -50
-
-		if replay_btn.draw(win):
-			over_page = False
-			game_page = True
-
-			PLAYER_DATA = load_player_data()
-			coins = PLAYER_DATA['coins']
-			dodged = PLAYER_DATA['dodged']
-			
-			counter = 0
-			nitro.gas = 0
-			cfuel = GAME_SETTINGS['MAX_FUEL'] 
-			level = 1
-			gear = MIN_GEAR
-			pursuit_level = 0
-			gear_hold_time = GEAR_DOWN_TIME
-			pursuer.rect.y = HEIGHT * 2 
-			p = Player(100, HEIGHT-120, car_type)
-			
-			# تعبئة النيترو بناءً على مستوى الترقية
-			nitro_max = BASE_NITRO_GAS + (GAME_SETTINGS['NITRO_UPGRADE_LEVEL'] - 1) * NITRO_GAS_PER_LEVEL
-			nitro.gas = nitro_max
-
-			endx, enddx = 0, 0.5
-			gameovery = -50
-
-			restart_fx.play()
-
-		if sound_btn.draw(win):
-			sound_on = not sound_on
-
-			if sound_on:
-				sound_btn.update_image(sound_on_img)
-				pygame.mixer.music.play(loops=-1)
-			else:
-				sound_btn.update_image(sound_off_img)
-				pygame.mixer.music.stop()
-
-	if game_page:
-		
-		if gear > MIN_GEAR and not nitro_on:
-			gear_hold_time -= 1
-			if gear_hold_time <= 0:
-				gear = MIN_GEAR 
-				gear_hold_time = GEAR_DOWN_TIME
-
-		level_base_speed = BASE_SPEED + (level - 1) * SPEED_INCREASE_PER_LEVEL
-		
-		max_fuel_value = GAME_SETTINGS['MAX_FUEL'] 
-
-		if nitro_on and cfuel > 0:
-			speed = 15.0 
-			counter_inc = 7
-		else:
-			speed = level_base_speed * (gear * GEAR_SPEED_MULTIPLIER)
-			
-			counter_inc = int(speed / 2) if speed > 2 else 1
-			if speed < 2.0:
-				speed = 2.0
-
-		pursuit_increase_rate = BASE_PURSUIT_INCREASE_RATE + (level - 1) * PURSUIT_RATE_INCREASE_PER_LEVEL
-		
-		if speed < REQUIRED_SPEED_TO_ESCAPE:
-			pursuit_level += pursuit_increase_rate
-		else:
-			pursuit_level -= BASE_PURSUIT_DECREASE_RATE
-
-		pursuit_level = max(0, min(PURSUIT_MAX, pursuit_level))
-
-		if pursuit_level >= PURSUIT_MAX:
-			speed = 0.0
-			game_page = False
-			over_page = True
-			
-			tree_group.empty()
-			coin_group.empty()
-			fuel_group.empty()
-			obstacle_group.empty()
-			pursuer.rect.y = HEIGHT * 2 
-			continue
-
-		if cfuel <= 0 and not nitro_on:
-			speed = 0.0
-			game_page = False
-			over_page = True
-			
-			tree_group.empty()
-			coin_group.empty()
-			fuel_group.empty()
-			obstacle_group.empty()
-			pursuer.rect.y = HEIGHT * 2 
-			continue
-
-		win.blit(bg, (0,0))
-		road.update(speed)
-		road.draw(win)
-
-		current_level = int(counter / 1000) + 1
-		if current_level > level:
-			level = current_level
-			
-			OBSTACLE_SPAWN_INTERVAL = max(30, 90 - (level * 8))
-			COLLECTIBLE_SPAWN_INTERVAL = max(90, 270 - (level * 15))
-
-
-		counter += counter_inc
-		if counter % 60 == 0:
-			tree = Tree(random.choice([-5, WIDTH-35]), -20)
-			tree_group.add(tree)
-
-		if counter % COLLECTIBLE_SPAWN_INTERVAL == 0:
-			spawn_type = random.choices([1, 2, 3], weights=[5, 2, 3], k=1)[0]
-			x = random.choice(lane_pos)+10
-			
-			if spawn_type == 1:
-				count = random.randint(1, 3)
-				for i in range(count):
-					coin = Coins(x,-100 - (25 * i), coin_type=1) 
-					coin_group.add(coin)
-			elif spawn_type == 2:
-				fuel = Fuel(x, -100)
-				fuel_group.add(fuel)
-			elif spawn_type == 3:
-				coin = Coins(x,-100, coin_type=2) 
-				coin_group.add(coin)
-				
-		elif counter % OBSTACLE_SPAWN_INTERVAL == 0:
-			obs = random.choices([1, 2, 3], weights=[6,2,2], k=1)[0]
-			obstacle = Obstacle(obs)
-			obstacle_group.add(obstacle)
-
-		if nitro_on and cfuel > 0:
-			x, y = p.rect.centerx - 8, p.rect.bottom - 10
-			win.blit(nitro_frames[nitro_counter], (x, y))
-			nitro_counter = (nitro_counter + 1) % len(nitro_frames)
-				
-			cfuel -= 1.5 
-			if cfuel < 0:
-				cfuel = 0
-				nitro_on = False
-		
-		elif nitro_on and cfuel <= 0:
-			nitro_on = False
-
-		nitro.update(nitro_on)
-		nitro.draw(win)
-		obstacle_group.update(speed)
-		obstacle_group.draw(win)
-		tree_group.update(speed)
-		tree_group.draw(win)
-		coin_group.update(speed)
-		coin_group.draw(win)
-		fuel_group.update(speed)
-		fuel_group.draw(win)
-
-		p.update(move_left, move_right)
-		p.draw(win)
-		
-		if pursuit_level >= 10:
-			pursuer.update(speed, pursuit_level)
-			pursuer.draw(win)
-		else:
-			pursuer.rect.y = HEIGHT * 2 
-
-		FUEL_X, FUEL_Y = 20, 20
-		PURSUIT_Y_OFFSET = 35 
-		
-		fuel_level = cfuel
-		max_bar_width = 100
-		
-		fuel_label = score_font.render('Fuel', True, WHITE)
-		win.blit(fuel_label, (FUEL_X, FUEL_Y - 20))
-		
-		pygame.draw.line(win, WHITE, (FUEL_X, FUEL_Y), (FUEL_X + max_bar_width, FUEL_Y), 2)
-		pygame.draw.line(win, WHITE, (FUEL_X + max_bar_width, FUEL_Y), (FUEL_X + max_bar_width, FUEL_Y + 15), 2)
-		pygame.draw.line(win, WHITE, (FUEL_X + max_bar_width, FUEL_Y + 15), (FUEL_X, FUEL_Y + 15), 2)
-		pygame.draw.line(win, WHITE, (FUEL_X, FUEL_Y + 15), (FUEL_X, FUEL_Y), 2)
-		
-		if fuel_level > 0:
-			fuel_bar_width = int(fuel_level * max_bar_width / max_fuel_value)
-			pygame.draw.rect(win, GREEN, (FUEL_X + 1, FUEL_Y + 1, fuel_bar_width - 1, 13))
-			
-		if cfuel <= max_fuel_value * 0.25: 
-			pygame.draw.circle(win, RED, (FUEL_X + max_bar_width + 5, FUEL_Y + 7), 5) 
-			
-		# تطبيق ترقية فعالية الوقود
-		fuel_consumption = 0.05 + (gear * 0.015) 
-		efficiency_reduction = (GAME_SETTINGS['EFFICIENCY_LEVEL'] - 1) * BASE_FUEL_CONSUMPTION_REDUCTION 
-		fuel_consumption *= (1.0 - efficiency_reduction)
-		
-		cfuel -= fuel_consumption
-
-
-		PURSUIT_X, PURSUIT_Y = FUEL_X, FUEL_Y + PURSUIT_Y_OFFSET
-		PURSUIT_W, PURSUIT_H = max_bar_width, 15
-		
-		pursuit_label_text = 'Escape (Speed > 8.0)'
-		pursuit_label_color = RED if pursuit_level > 0 else WHITE
-		pursuit_label = score_font.render(pursuit_label_text, True, pursuit_label_color)
-		win.blit(pursuit_label, (PURSUIT_X, PURSUIT_Y - 20)) 
-			
-		pygame.draw.rect(win, WHITE, (PURSUIT_X, PURSUIT_Y, PURSUIT_W, PURSUIT_H), 2)
-
-		current_pursuit_width = int(pursuit_level * PURSUIT_W / PURSUIT_MAX)
-		if pursuit_level > 0:
-			pygame.draw.rect(win, RED, (PURSUIT_X + 1, PURSUIT_Y + 1, current_pursuit_width - 1, PURSUIT_H - 2)) 
-
-		if pursuer.rect.colliderect(p.rect) and pursuit_level >= 50:
-			speed = 0.0
-			game_page = False
-			over_page = True
-
-			tree_group.empty()
-			coin_group.empty()
-			fuel_group.empty()
-			obstacle_group.empty()
-			pursuer.rect.y = HEIGHT * 2
-			continue
-
-
-		LEVEL_Y = PURSUIT_Y + 20
-		
-		timer_display = f'({int(gear_hold_time/FPS):.1f}s)' if gear > MIN_GEAR else ''
-		gear_text = score_font.render(f'Gear: {gear}/{MAX_GEAR} {timer_display}', True, WHITE) 
-		win.blit(gear_text, (20, LEVEL_Y))
-		
-		level_text = score_font.render(f'Level: {level}', True, WHITE)
-		win.blit(level_text, (20, LEVEL_Y + 20))
-
-		speed_text = score_font.render(f'Speed: {speed:.1f}', True, WHITE)
-		win.blit(speed_text, (20, LEVEL_Y + 40))
-
-
-		for obstacle in obstacle_group:
-			if obstacle.rect.y >= HEIGHT:
-				if obstacle.type == 1:
-					dodged += 1 
-				obstacle.kill() 
-
-			if pygame.sprite.collide_mask(p, obstacle):
-				pygame.draw.rect(win, RED, p.rect, 1)
-				speed = 0
-
-				game_page = False
-				over_page = True
-
-				tree_group.empty()
-				coin_group.empty()
-				fuel_group.empty()
-				obstacle_group.empty()
-				pursuer.rect.y = HEIGHT * 2 
-				continue
-
-		collected_coins = pygame.sprite.spritecollide(p, coin_group, True)
-		for coin in collected_coins:
-			coins += coin.value 
-			coin_fx.play()
-
-		if pygame.sprite.spritecollide(p, fuel_group, True):
-			cfuel += 25
-			fuel_fx.play()
-			if cfuel >= max_fuel_value: 
-				cfuel = max_fuel_value
-				
-		current_coins_text = score_font.render(f'Coins: {coins}', True, GOLD)
-		win.blit(current_coins_text, (WIDTH - 100, 20))
-		
-		distance_text = score_font.render(f'Distance: {counter/1000:.2f} km', True, WHITE)
-		win.blit(distance_text, (WIDTH - 100, 45))
-
-
-	pygame.draw.rect(win, BLUE, (0, 0, WIDTH, HEIGHT), 3)
-	clock.tick(FPS)
-	pygame.display.update()
-
-pygame.quit()
+import random
+import sys
+import time
+import traceback
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
+import pygame  # noqa: E402
+
+import config as C  # noqa: E402
+from assets import Assets  # noqa: E402
+from objects import Button, draw_nitro_button, heart_image  # noqa: E402
+from session import GameSession  # noqa: E402
+from storage import SaveManager  # noqa: E402
+
+W, H = C.WIDTH, C.HEIGHT
+
+TITLE, HELP, CARS, STORE, PLAY, PAUSE, OVER = range(7)
+
+NITRO_ZONE = pygame.Rect(W - 76, H - 96, 76, 96)
+PAUSE_ZONE = pygame.Rect(W - 44, 0, 44, 44)
+NITRO_BTN = pygame.Rect(W - 62, H - 70, 52, 52)
+
+BACK_KEYS = tuple(k for k in (pygame.K_ESCAPE, getattr(pygame, "K_AC_BACK", None)) if k is not None)
+FOCUS_LOST = tuple(getattr(pygame, n) for n in ("WINDOWFOCUSLOST", "APP_WILLENTERBACKGROUND",
+                                                "APP_DIDENTERBACKGROUND") if hasattr(pygame, n))
+
+REASON_TEXT = {"BUSTED": "BUSTED!", "WRECKED": "WRECKED!", "OUT OF FUEL": "OUT OF FUEL!"}
+
+
+class Game:
+    def __init__(self):
+        pygame.init()
+        self.win = self._make_window()
+        self.clock = pygame.time.Clock()
+        self.assets = Assets(BASE_DIR)
+        self.assets.load_sounds()
+        self.save = SaveManager(BASE_DIR, num_cars=8)
+        self.assets.sound_on = bool(self.save["sound_on"])
+        if self.assets.sound_on:
+            self.assets.set_sound(True)
+        self.scene = pygame.Surface((W, H))
+
+        self.running = True
+        self.state = TITLE
+        self.prev_state = TITLE
+        self.t = 0.0
+        self.car_type = self.save["car_type"]
+        self.session = None
+        self.countdown = 0.0
+        self.run_banked = True
+        self.new_best = False
+        self.last_stats = None
+        self.over_anim = 0.0
+        self.message = ("", 0.0)
+        self.errors = 0
+
+        # input
+        self.pointers = {}
+        self.finger_seen = False
+        self.key_left = self.key_right = self.key_nitro = False
+
+        self._build_ui()
+        self._build_siren()
+
+    # ------------------------------------------------------------ setup
+    def _make_window(self):
+        flags_scaled = getattr(pygame, "SCALED", 0)
+        flags_resiz = getattr(pygame, "RESIZABLE", 0)
+        attempts = []
+        try:
+            info = pygame.display.Info()
+            if info.current_w > 0 and info.current_h > info.current_w:
+                attempts.append(pygame.NOFRAME | flags_scaled | pygame.FULLSCREEN)
+        except Exception:
+            pass
+        attempts += [flags_scaled | flags_resiz, 0]
+        last = None
+        for flags in attempts:
+            try:
+                win = pygame.display.set_mode(C.SCREEN, flags)
+                break
+            except pygame.error as e:
+                last = e
+        else:
+            raise last
+        pygame.display.set_caption("Helwan MyCar")
+        try:
+            pygame.display.set_icon(pygame.image.load(os.path.join(BASE_DIR, "Assets", "car_dodge.png")))
+        except Exception:
+            pass
+        return win
+
+    def _build_ui(self):
+        a = self.assets
+        self.btn_left = Button((16, 196, 40, 52), icon=a.image("Assets/buttons/arrow.png", (32, 42)),
+                               color=(20, 25, 50))
+        self.btn_right = Button((W - 56, 196, 40, 52),
+                                icon=a.image("Assets/buttons/arrow.png", (32, 42), flip=(True, False)),
+                                color=(20, 25, 50))
+        self.btn_play = Button((W // 2 - 60, 388, 120, 40),
+                               icon=a.image("Assets/buttons/play.png", (120, 40)),
+                               color=(0, 0, 0), border=(0, 0, 0))
+        self.btn_store = Button((20, 448, 116, 36), "GARAGE", size=22, color=(60, 45, 10), border=C.GOLD)
+        self.btn_help = Button((W - 136, 448, 116, 36), "HOW TO PLAY", size=18)
+        self.btn_back = Button((W // 2 - 60, 450, 120, 38), "BACK", size=24)
+        self.btn_sound = Button((W - 36, 8, 28, 28), size=18, color=(20, 25, 50))
+        self.btn_home = Button((W // 2 - 110, H - 66, 48, 48),
+                               icon=a.image("Assets/buttons/home.png", (34, 34)))
+        self.btn_replay = Button((W // 2 - 30, H - 70, 60, 56),
+                                 icon=a.image("Assets/buttons/replay.png", (40, 40)),
+                                 color=(60, 45, 10), border=C.GOLD)
+        self.btn_sound2 = Button((W // 2 + 62, H - 66, 48, 48), size=18)
+        self.btn_resume = Button((W // 2 - 70, 220, 140, 44), "RESUME", size=28,
+                                 color=(10, 70, 30), border=C.GREEN)
+        self.btn_quit_run = Button((W // 2 - 70, 276, 140, 40), "QUIT RUN", size=24)
+        self.btn_sound3 = Button((W // 2 - 70, 328, 140, 36), size=20)
+        self._refresh_sound_icons()
+        self.store_btns = []
+        for i in range(len(C.UPGRADES)):
+            y = 100 + i * 78
+            self.store_btns.append(Button((W - 100, y + 18, 78, 34), "", size=20))
+
+    def _refresh_sound_icons(self):
+        on = self.assets.sound_on
+        icon = self.assets.image("Assets/buttons/soundOn.png" if on else "Assets/buttons/soundOff.png",
+                                 (20, 20))
+        self.btn_sound.icon = icon
+        self.btn_sound2.icon = self.assets.image(
+            "Assets/buttons/soundOn.png" if on else "Assets/buttons/soundOff.png", (30, 30))
+        self.btn_sound3.icon = None
+        self.btn_sound3.label = "SOUND: ON" if on else "SOUND: OFF"
+
+    def _build_siren(self):
+        self.siren = {}
+        for name, col in (("red", (255, 30, 30)), ("blue", (40, 90, 255))):
+            surf = pygame.Surface((34, H), pygame.SRCALPHA)
+            for x in range(34):
+                pygame.draw.line(surf, col + (int(130 * (1 - x / 34) ** 1.5),), (x, 0), (x, H))
+            self.siren[name] = (surf, pygame.transform.flip(surf, True, False))
+
+    # ---------------------------------------------------------- helpers
+    def toast(self, text, secs=1.6):
+        self.message = (text, secs)
+
+    def set_sound(self, on):
+        self.assets.set_sound(on)
+        self.save["sound_on"] = bool(on)
+        self.save.save()
+        self._refresh_sound_icons()
+
+    def click(self):
+        self.assets.play("click")
+
+    def go(self, state):
+        self.prev_state = self.state
+        self.state = state
+        self.pointers.clear()
+
+    # ----------------------------------------------------------- runs
+    def start_run(self):
+        self.session = GameSession(self.assets, self.save["upgrades"], self.car_type)
+        self.countdown = 2.4
+        self.run_banked = False
+        self.new_best = False
+        self.pointers.clear()
+        self.go(PLAY)
+        self.assets.play("start")
+        self.assets.music_volume(0.35)
+
+    def bank_run(self):
+        """Commit the finished (or abandoned) run to the save file exactly once."""
+        if self.run_banked or self.session is None:
+            return
+        self.run_banked = True
+        s = self.session
+        d = self.save.data
+        d["coins"] += s.coins
+        d["dodged"] += s.dodged
+        d["runs"] += 1
+        d["car_type"] = self.car_type
+        self.new_best = s.score > d["high_score"]
+        if self.new_best:
+            d["high_score"] = s.score
+        d["best_distance"] = max(d["best_distance"], round(s.km, 3))
+        self.last_stats = s.stats()
+        self.last_stats["total_coins"] = d["coins"]
+        self.save.save()
+
+    def leave_run(self, state):
+        self.bank_run()
+        self.assets.music_volume(0.5)
+        self.go(state)
+
+    # ----------------------------------------------------------- events
+    def handle_event(self, e):
+        t = e.type
+        if t == pygame.QUIT:
+            self.running = False
+            return
+        if t in FOCUS_LOST:
+            self.key_left = self.key_right = self.key_nitro = False
+            self.pointers.clear()
+            if self.state == PLAY:
+                self.state = PAUSE
+            self.save.save()
+            return
+
+        if t == pygame.KEYDOWN:
+            self._key_down(e.key)
+        elif t == pygame.KEYUP:
+            if e.key in (pygame.K_LEFT, pygame.K_a):
+                self.key_left = False
+            elif e.key in (pygame.K_RIGHT, pygame.K_d):
+                self.key_right = False
+            elif e.key in (pygame.K_SPACE, pygame.K_n, pygame.K_UP, pygame.K_LSHIFT, pygame.K_RSHIFT):
+                self.key_nitro = False
+        elif t == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            if self.state == PLAY:
+                if not (self.finger_seen and getattr(e, "touch", False)):
+                    self._pointer_down("mouse", e.pos)
+            else:
+                self._menu_click(e.pos)
+        elif t == pygame.MOUSEBUTTONUP and getattr(e, "button", 1) == 1:
+            self.pointers.pop("mouse", None)
+        elif t == pygame.MOUSEMOTION:
+            if "mouse" in self.pointers:
+                self.pointers["mouse"] = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and t == pygame.FINGERDOWN:
+            self.finger_seen = True
+            if self.state == PLAY:
+                self._pointer_down(("f", e.finger_id), (e.x * W, e.y * H))
+        elif hasattr(pygame, "FINGERMOTION") and t == pygame.FINGERMOTION:
+            if ("f", e.finger_id) in self.pointers:
+                self.pointers[("f", e.finger_id)] = (e.x * W, e.y * H)
+        elif hasattr(pygame, "FINGERUP") and t == pygame.FINGERUP:
+            self.pointers.pop(("f", e.finger_id), None)
+
+    def _key_down(self, key):
+        if key in (pygame.K_LEFT, pygame.K_a):
+            self.key_left = True
+        elif key in (pygame.K_RIGHT, pygame.K_d):
+            self.key_right = True
+        elif key in (pygame.K_SPACE, pygame.K_n, pygame.K_UP, pygame.K_LSHIFT, pygame.K_RSHIFT):
+            self.key_nitro = True
+
+        confirm = key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
+        st = self.state
+        if key in BACK_KEYS:
+            if st == TITLE:
+                self.running = False
+            elif st == PLAY:
+                self.state = PAUSE
+                self.pointers.clear()
+            elif st == PAUSE:
+                self.state = PLAY
+            elif st == HELP:
+                self.go(CARS)
+            elif st == STORE:
+                self.go(CARS)
+            elif st == CARS:
+                self.go(TITLE)
+            elif st == OVER:
+                self.go(CARS)
+            return
+        if key == pygame.K_p and st in (PLAY, PAUSE):
+            self.state = PAUSE if st == PLAY else PLAY
+            self.pointers.clear()
+            return
+        if key == pygame.K_m:
+            self.set_sound(not self.assets.sound_on)
+            return
+        if st == TITLE and confirm:
+            self._from_title()
+        elif st == HELP:
+            self._finish_help()
+        elif st == CARS:
+            if key in (pygame.K_LEFT, pygame.K_a):
+                self._change_car(-1)
+            elif key in (pygame.K_RIGHT, pygame.K_d):
+                self._change_car(1)
+            elif confirm:
+                self.start_run()
+            elif key == pygame.K_g:
+                self.go(STORE)
+        elif st == OVER and confirm:
+            self.assets.play("restart")
+            self.start_run()
+
+    def _pointer_down(self, pid, pos):
+        if PAUSE_ZONE.collidepoint(pos):
+            self.state = PAUSE
+            self.pointers.clear()
+            return
+        self.pointers[pid] = pos
+
+    # ------------------------------------------------------- menu input
+    def _from_title(self):
+        self.click()
+        if not self.save["seen_help"]:
+            self.go(HELP)
+        else:
+            self.go(CARS)
+
+    def _finish_help(self):
+        self.click()
+        self.save["seen_help"] = True
+        self.save.save()
+        self.go(CARS)
+
+    def _change_car(self, d):
+        self.car_type = (self.car_type + d) % 8
+        self.save["car_type"] = self.car_type
+        self.click()
+
+    def _menu_click(self, pos):
+        st = self.state
+        if st != PLAY and self.btn_sound.hit(pos) and st in (TITLE, CARS, STORE):
+            self.set_sound(not self.assets.sound_on)
+            self.click()
+            return
+        if st == TITLE:
+            self._from_title()
+        elif st == HELP:
+            self._finish_help()
+        elif st == CARS:
+            if self.btn_left.hit(pos):
+                self._change_car(-1)
+            elif self.btn_right.hit(pos):
+                self._change_car(1)
+            elif self.btn_play.hit(pos):
+                self.start_run()
+            elif self.btn_store.hit(pos):
+                self.click()
+                self.go(STORE)
+            elif self.btn_help.hit(pos):
+                self.click()
+                self.go(HELP)
+        elif st == STORE:
+            if self.btn_back.hit(pos):
+                self.click()
+                self.go(CARS)
+                return
+            for i, (key, _, _) in enumerate(C.UPGRADES):
+                if self.store_btns[i].hit(pos):
+                    res = self.save.buy_upgrade(key)
+                    if res == "ok":
+                        self.assets.play("heart")
+                        self.toast("Upgraded!")
+                    elif res == "poor":
+                        need = self.save.upgrade_cost(key) - self.save["coins"]
+                        self.toast(f"Need {need} more coins")
+                        self.click()
+        elif st == PAUSE:
+            if self.btn_resume.hit(pos):
+                self.click()
+                self.state = PLAY
+                self.pointers.clear()
+            elif self.btn_quit_run.hit(pos):
+                self.click()
+                self.leave_run(CARS)
+            elif self.btn_sound3.hit(pos):
+                self.set_sound(not self.assets.sound_on)
+        elif st == OVER:
+            if self.btn_replay.hit(pos):
+                self.assets.play("restart")
+                self.start_run()
+            elif self.btn_home.hit(pos):
+                self.click()
+                self.go(CARS)
+            elif self.btn_sound2.hit(pos):
+                self.set_sound(not self.assets.sound_on)
+
+    # --------------------------------------------------------- controls
+    def read_controls(self):
+        left, right, nitro = self.key_left, self.key_right, self.key_nitro
+        for pos in self.pointers.values():
+            if NITRO_ZONE.collidepoint(pos):
+                nitro = True
+            elif pos[0] < W / 2:
+                left = True
+            else:
+                right = True
+        return (1 if right else 0) - (1 if left else 0), nitro
+
+    # ----------------------------------------------------------- update
+    def update(self, dt):
+        self.t += dt / 60.0
+        txt, left = self.message
+        if left > 0:
+            self.message = (txt, left - dt / 60.0)
+
+        if self.state == PLAY and self.session:
+            s = self.session
+            steer, nitro = self.read_controls()
+            if self.countdown > 0:
+                self.countdown -= dt / 60.0
+                s.road.update(2.0, dt)
+                s.player.update(dt, steer)
+                s.trees = [t for t in s.trees if not t.gone]
+            else:
+                s.update(dt, steer, nitro)
+                self._play_events(s.pop_events())
+                if s.finished:
+                    self.bank_run()
+                    self.over_anim = 0.0
+                    self.assets.music_volume(0.5)
+                    self.go(OVER)
+        elif self.state == OVER:
+            self.over_anim += dt / 60.0
+            if self.session:
+                self.session.particles.update(dt)
+
+    def _play_events(self, events):
+        for ev in events:
+            if ev in ("crash", "coin", "fuel", "heart", "nearmiss", "nitro", "warn", "levelup"):
+                self.assets.play(ev)
+
+    # ------------------------------------------------------------- draw
+    def draw(self):
+        st = self.state
+        if st in (PLAY, PAUSE):
+            self.draw_game()
+            if st == PAUSE:
+                self.draw_pause()
+        elif st == TITLE:
+            self.draw_title()
+        elif st == HELP:
+            self.draw_help()
+        elif st == CARS:
+            self.draw_cars()
+        elif st == STORE:
+            self.draw_store()
+        elif st == OVER:
+            self.draw_over()
+
+    def panel(self, rect, color=(10, 12, 28, 215), border=C.WHITE):
+        rect = pygame.Rect(rect)
+        surf = self.assets.overlay(color, (rect.w, rect.h))
+        self.win.blit(surf, rect)
+        if border:
+            pygame.draw.rect(self.win, border, rect, 2, border_radius=8)
+
+    def _hover(self, btn):
+        return btn.rect.collidepoint(pygame.mouse.get_pos())
+
+    def _sound_button(self):
+        self.btn_sound.draw(self.win, self.assets, self._hover(self.btn_sound))
+
+    # ---- title
+    def draw_title(self):
+        a, win = self.assets, self.win
+        win.blit(a.image("Assets/home.png", (W, H), fallback=(20, 20, 40)), (0, 0))
+        win.blit(a.overlay((0, 0, 0, 235), (W, 70)), (0, H - 70))
+        if int(self.t * 2) % 2 == 0:
+            a.draw_text(win, "TAP TO START", 30, (W // 2, H - 48), C.YELLOW, "center")
+        a.draw_text(win, f"BEST  {self.save['high_score']}", 20, (W // 2, H - 20), C.GOLD, "center")
+        self._sound_button()
+
+    # ---- help
+    def draw_help(self):
+        a, win = self.assets, self.win
+        win.blit(a.image("Assets/bg.png", (W, H), fallback=(225, 190, 110)), (0, 0))
+        self.panel((14, 30, W - 28, H - 60))
+        a.draw_text(win, "HOW TO PLAY", 34, (W // 2, 56), C.GOLD, "center")
+        items = [
+            ("STEER", "Hold the LEFT or RIGHT half of the screen (keys: arrows or A / D).", C.WHITE),
+            ("NITRO", "Hold the round button (key: SPACE) to boost and cool the chase.", C.ORANGE),
+            ("NEAR MISS", "Squeeze past traffic to chain combos and refill nitro.", C.YELLOW),
+            ("HEAT", "The police close in over time. At 100% you are BUSTED!", C.RED),
+            ("SURVIVE", "Each crash costs a heart. Grab fuel, hearts and coins.", C.GREEN),
+        ]
+        y = 84
+        for title, body, col in items:
+            a.draw_text(win, title, 22, (26, y), col)
+            y += 20
+            for line in a.wrap(body, 17, W - 64):
+                a.draw_text(win, line, 17, (26, y), C.WHITE)
+                y += 16
+            y += 12
+        if int(self.t * 2) % 2 == 0:
+            a.draw_text(win, "TAP TO CONTINUE", 22, (W // 2, H - 52), C.YELLOW, "center")
+
+    # ---- car select
+    def draw_cars(self):
+        a, win = self.assets, self.win
+        win.blit(a.image("Assets/bg.png", (W, H), fallback=(225, 190, 110)), (0, 0))
+        win.blit(a.overlay((0, 0, 20, 150)), (0, 0))
+        a.draw_text(win, "SELECT CAR", 38, (W // 2, 48), C.WHITE, "center")
+        a.draw_text(win, f"COINS {self.save['coins']}", 22, (12, 14), C.GOLD)
+        a.draw_text(win, f"BEST {self.save['high_score']}", 18, (12, 36), C.WHITE)
+
+        pygame.draw.ellipse(win, (0, 0, 0), (W // 2 - 56, 300, 112, 26))
+        img = a.image(f"Assets/cars/{self.car_type + 1}.png", (84, 144))
+        bob = int(math.sin(self.t * 3) * 3)
+        win.blit(img, img.get_rect(center=(W // 2, 214 + bob)))
+        a.draw_text(win, f"{self.car_type + 1} / 8", 22, (W // 2, 340), C.WHITE, "center")
+
+        for b in (self.btn_left, self.btn_right, self.btn_store, self.btn_help):
+            b.draw(win, a, self._hover(b))
+        win.blit(self.btn_play.icon, self.btn_play.rect)
+        if self.btn_play.rect.collidepoint(pygame.mouse.get_pos()):
+            pygame.draw.rect(win, C.WHITE, self.btn_play.rect, 2, border_radius=6)
+        a.draw_text(win, "or press ENTER", 16, (W // 2, 438), C.WHITE, "center")
+        self._sound_button()
+
+    # ---- store
+    def _upgrade_text(self, key, lvl):
+        nxt = min(C.MAX_UPGRADE_LEVEL, lvl + 1)
+        if key == "fuel":
+            f = lambda n: C.BASE_FUEL + (n - 1) * C.FUEL_PER_LEVEL
+            return f"Max fuel {f(lvl)} > {f(nxt)}" if nxt != lvl else f"Max fuel {f(lvl)}"
+        if key == "nitro":
+            f = lambda n: C.BASE_NITRO + (n - 1) * C.NITRO_PER_LEVEL
+            return f"Nitro tank {f(lvl)} > {f(nxt)}" if nxt != lvl else f"Nitro tank {f(lvl)}"
+        if key == "efficiency":
+            f = lambda n: int(round((n - 1) * C.EFFICIENCY_PER_LEVEL * 100))
+            return f"Fuel use -{f(lvl)}% > -{f(nxt)}%" if nxt != lvl else f"Fuel use -{f(lvl)}%"
+        f = lambda n: min(C.MAX_HEARTS_CAP, C.BASE_HEARTS + n - 1)
+        return f"Hearts {f(lvl)} > {f(nxt)}" if nxt != lvl else f"Hearts {f(lvl)}"
+
+    def draw_store(self):
+        a, win = self.assets, self.win
+        win.blit(a.image("Assets/bg.png", (W, H), fallback=(225, 190, 110)), (0, 0))
+        win.blit(a.overlay((0, 0, 20, 170)), (0, 0))
+        a.draw_text(win, "GARAGE", 36, (W // 2, 34), C.GOLD, "center")
+        a.draw_text(win, f"COINS  {self.save['coins']}", 24, (W // 2, 68), C.YELLOW, "center")
+        for i, (key, name, _desc) in enumerate(C.UPGRADES):
+            y = 100 + i * 78
+            self.panel((14, y, W - 28, 70), border=(150, 150, 170))
+            lvl = self.save.upgrade_level(key)
+            a.draw_text(win, name, 22, (26, y + 8), C.GOLD)
+            a.draw_text(win, self._upgrade_text(key, lvl), 16, (26, y + 30), C.WHITE)
+            for p in range(C.MAX_UPGRADE_LEVEL):
+                col = C.GOLD if p < lvl else (70, 70, 85)
+                pygame.draw.rect(win, col, (26 + p * 18, y + 52, 14, 8), border_radius=2)
+            cost = self.save.upgrade_cost(key)
+            b = self.store_btns[i]
+            if cost is None:
+                b.label, b.enabled = "MAX", False
+            else:
+                afford = self.save["coins"] >= cost
+                b.label, b.enabled = f"{cost}", True
+                b.color = (10, 80, 30) if afford else (80, 20, 20)
+                b.border = C.GREEN if afford else C.RED
+            b.draw(win, a, self._hover(b))
+        txt, left = self.message
+        if left > 0:
+            a.draw_text(win, txt, 20, (W // 2, 428), C.YELLOW, "center")
+        self.btn_back.draw(win, a, self._hover(self.btn_back))
+        self._sound_button()
+
+    # ---- gameplay
+    def draw_game(self):
+        s, a = self.session, self.assets
+        sc = self.scene
+        s.road.draw(sc)
+        for t in s.trees:
+            t.draw(sc)
+        for p in s.pickups:
+            p.draw(sc)
+        for o in s.obstacles:
+            o.draw(sc)
+        s.pursuer.draw(sc)
+        if s.nitro_active:
+            self._draw_speed_lines(sc, s)
+        blink = s.invuln > 0 and int(s.invuln * 14) % 2 == 0
+        if s.nitro_active:
+            r = s.player.rect
+            ln = 26 + random.randint(0, 14)
+            pygame.draw.polygon(sc, (255, 120, 20), [(r.centerx - 11, r.bottom - 8),
+                                                      (r.centerx + 11, r.bottom - 8),
+                                                      (r.centerx, r.bottom + ln)])
+            pygame.draw.polygon(sc, (255, 235, 120), [(r.centerx - 5, r.bottom - 8),
+                                                       (r.centerx + 5, r.bottom - 8),
+                                                       (r.centerx, r.bottom + ln * 0.6)])
+        if not blink:
+            s.player.draw(sc)
+        s.particles.draw(sc)
+        s.texts.draw(sc, a)
+
+        tint = (s.level - 1) // 3 % 3
+        if tint == 1:
+            sc.blit(a.overlay((255, 110, 40, 55)), (0, 0))
+        elif tint == 2:
+            sc.blit(a.overlay((5, 10, 55, 120)), (0, 0))
+
+        if s.heat >= 60:
+            red_on = int(self.t * 4) % 2 == 0
+            l, r = self.siren["red" if red_on else "blue"]
+            sc.blit(l, (0, 0))
+            sc.blit(r, (W - 34, 0))
+
+        shake = int(s.shake * 16)
+        ox = random.randint(-shake, shake) if shake else 0
+        oy = random.randint(-shake, shake) if shake else 0
+        self.win.fill(C.BLACK)
+        self.win.blit(sc, (ox, oy))
+        self.draw_hud()
+
+    def _draw_speed_lines(self, sc, s):
+        for i in range(9):
+            x = 48 + (i * 53) % 190
+            y = int((self.t * 1100 + i * 91) % (H + 80)) - 60
+            pygame.draw.line(sc, (255, 255, 255), (x, y), (x, y + 38), 1)
+
+    def _bar(self, x, y, w, h, frac, color):
+        pygame.draw.rect(self.win, (15, 15, 30), (x, y, w, h))
+        fw = int((w - 2) * max(0.0, min(1.0, frac)))
+        if fw > 0:
+            pygame.draw.rect(self.win, color, (x + 1, y + 1, fw, h - 2))
+        pygame.draw.rect(self.win, C.WHITE, (x, y, w, h), 1)
+
+    def draw_hud(self):
+        s, a, win = self.session, self.assets, self.win
+        ff = s.fuel / s.max_fuel
+        fcol = C.GREEN if ff > 0.5 else (C.YELLOW if ff > 0.25 else C.RED)
+        if ff <= 0.25 and int(self.t * 4) % 2 == 0:
+            fcol = (255, 255, 255)
+        a.draw_text(win, "FUEL", 16, (8, 6), C.WHITE)
+        self._bar(46, 7, 100, 11, ff, fcol)
+        hf = s.heat / C.HEAT_MAX
+        hcol = (255, 150, 30) if hf < 0.7 else C.RED
+        a.draw_text(win, "HEAT", 16, (8, 24), C.WHITE)
+        self._bar(46, 25, 100, 11, hf, hcol)
+        if hf >= 0.7 and int(self.t * 5) % 2 == 0:
+            pygame.draw.rect(win, C.RED, (45, 24, 102, 13), 2)
+
+        full = heart_image(a, small=True)
+        key = ("heart_empty",)
+        empty = a._images.get(key)
+        if empty is None:
+            empty = full.copy()
+            empty.fill((60, 60, 75, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            a._images[key] = empty
+        for i in range(s.max_hearts):
+            win.blit(full if i < s.hearts else empty, (8 + i * 19, 43))
+
+        # pause icon + score
+        pygame.draw.rect(win, (20, 25, 50), (W - 32, 6, 26, 26), border_radius=6)
+        pygame.draw.rect(win, C.WHITE, (W - 32, 6, 26, 26), 1, border_radius=6)
+        pygame.draw.rect(win, C.WHITE, (W - 24, 12, 4, 14))
+        pygame.draw.rect(win, C.WHITE, (W - 16, 12, 4, 14))
+        a.draw_text(win, f"{s.score}", 24, (W - 38, 6), C.WHITE, "topright")
+        a.draw_text(win, f"{s.coins}", 20, (W - 38, 30), C.GOLD, "topright")
+        a.draw_text(win, f"{s.km:.2f} km", 16, (W - 38, 50), C.WHITE, "topright")
+
+        a.draw_text(win, f"{s.speed_kmh} km/h", 20, (8, H - 26), C.WHITE)
+        a.draw_text(win, f"LV {s.level}", 16, (8, H - 44), C.YELLOW)
+
+        if s.combo > 1:
+            a.draw_text(win, f"COMBO x{s.combo}", 22, (W // 2, H - 22), C.YELLOW, "center")
+            self._bar(W // 2 - 40, H - 12, 80, 5, s.combo_t / C.COMBO_WINDOW, C.YELLOW)
+
+        draw_nitro_button(win, a, NITRO_BTN, s.nitro / s.max_nitro, s.nitro_active, s.nitro_ready)
+
+        if s.banner_t > 0:
+            a.draw_text(win, f"LEVEL {s.level}", 44, (W // 2, 150), C.GOLD, "center")
+        if self.countdown > 0 and self.state == PLAY:
+            n = int(math.ceil(self.countdown - 0.4))
+            a.draw_text(win, str(n) if n > 0 else "GO!", 80, (W // 2, 210),
+                        C.YELLOW if n > 0 else C.GREEN, "center")
+        if s.over:
+            a.draw_text(win, REASON_TEXT.get(s.reason, s.reason), 46, (W // 2, 200), C.RED, "center")
+
+    def draw_pause(self):
+        a, win = self.assets, self.win
+        win.blit(a.overlay((0, 0, 0, 170)), (0, 0))
+        a.draw_text(win, "PAUSED", 56, (W // 2, 160), C.WHITE, "center")
+        self.btn_sound3.draw(win, a, self._hover(self.btn_sound3))
+        self.btn_resume.draw(win, a, self._hover(self.btn_resume))
+        self.btn_quit_run.draw(win, a, self._hover(self.btn_quit_run))
+
+    # ---- game over
+    def draw_over(self):
+        a, win = self.assets, self.win
+        img = a.image("Assets/end.jpg", (W + 30, H), fallback=(30, 0, 0))
+        win.blit(img, (int(-15 + math.sin(self.t * 0.8) * 14), 0))
+        win.blit(a.overlay((0, 0, 0, 120)), (0, 0))
+        st = self.last_stats or {}
+        k = min(1.0, self.over_anim / 0.5)
+        go_y = int(-200 + (6 + 200) * (1 - (1 - k) ** 3))
+        go = a.image("Assets/game_over.png", (190, 190), fallback=(120, 0, 0))
+        win.blit(go, (W // 2 - 95, go_y))
+
+        a.draw_text(win, REASON_TEXT.get(st.get("reason", ""), ""), 34, (W // 2, 214), C.RED, "center")
+        if self.new_best and int(self.t * 3) % 2 == 0:
+            a.draw_text(win, "NEW BEST!", 30, (W // 2, 244), C.GOLD, "center")
+        rows = [
+            ("SCORE", f"{st.get('score', 0)}", C.WHITE),
+            ("DISTANCE", f"{st.get('km', 0):.2f} km", C.WHITE),
+            ("COINS", f"+{st.get('coins', 0)}  ({st.get('total_coins', 0)})", C.GOLD),
+            ("DODGED", f"{st.get('dodged', 0)}", C.WHITE),
+            ("NEAR MISSES", f"{st.get('near_misses', 0)}", C.YELLOW),
+            ("BEST SCORE", f"{self.save['high_score']}", C.GOLD),
+        ]
+        y = 268
+        for label, val, col in rows:
+            a.draw_text(win, label, 20, (34, y), (200, 200, 210))
+            a.draw_text(win, val, 22, (W - 34, y - 1), col, "topright")
+            y += 27
+        self.btn_home.draw(win, a, self._hover(self.btn_home))
+        self.btn_replay.draw(win, a, self._hover(self.btn_replay))
+        self.btn_sound2.draw(win, a, self._hover(self.btn_sound2))
+        if self.session:
+            self.session.particles.draw(win)
+
+    # --------------------------------------------------------- main loop
+    def frame(self):
+        dt = self.clock.tick(C.FPS) / (1000.0 / 60.0)
+        dt = max(0.0, min(dt, C.MAX_DT))
+        for e in pygame.event.get():
+            self.handle_event(e)
+        self.update(dt)
+        self.draw()
+        pygame.display.flip()
+
+    def run(self):
+        while self.running:
+            try:
+                self.frame()
+                self.errors = 0
+            except Exception:
+                self.errors += 1
+                log_crash()
+                if self.errors >= 3:
+                    break
+                self._recover()
+        self.shutdown()
+
+    def _recover(self):
+        """Something unexpected happened: keep the player's progress, go to the menu."""
+        try:
+            self.bank_run()
+        except Exception:
+            pass
+        self.session = None
+        self.run_banked = True
+        self.pointers.clear()
+        self.key_left = self.key_right = self.key_nitro = False
+        self.state = CARS
+        self.save.save()
+
+    def shutdown(self):
+        try:
+            if self.state in (PLAY, PAUSE):
+                self.bank_run()
+            self.save["car_type"] = self.car_type
+            self.save.save()
+        finally:
+            pygame.quit()
+
+
+def log_crash():
+    msg = traceback.format_exc()
+    sys.stderr.write(msg)
+    try:
+        from storage import user_data_dir
+        d = user_data_dir()
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "crash.log"), "a", encoding="utf-8") as f:
+            f.write(f"--- {time.ctime()} ---\n{msg}\n")
+    except Exception:
+        pass
+
+
+def main():
+    try:
+        Game().run()
+    except Exception:
+        log_crash()
+        try:
+            pygame.quit()
+        except Exception:
+            pass
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

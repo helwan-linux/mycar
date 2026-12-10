@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "player_name": "Racer",
+  "coins": 36,
+  "car_type": 0,
+  "high_score": 5155,
+  "best_distance": 5.155,
+  "dodged": 23,
+  "runs": 0,
+  "sound_on": true,
+  "seen_help": false,
+  "upgrades": {
+    "fuel": 1,
+    "nitro": 1,
+    "efficiency": 1,
+    "armor": 1
+  }
+}
